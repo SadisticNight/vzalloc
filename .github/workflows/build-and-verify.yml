@@ -50,8 +50,8 @@ jobs:
 
       - name: Run Miri tests
         run: |
-          cargo +nightly miri test -p mi-alloc --lib
-          cargo +nightly miri test -p mi-alloc --features std --lib explicit::tests
+          cargo +nightly miri test -p vzalloc --lib
+          cargo +nightly miri test -p vzalloc --features std --lib explicit::tests
 
   build-and-verify:
     name: Static Audits, Clippy, Tests & Release Build
@@ -87,15 +87,15 @@ jobs:
         run: |
           cargo clippy --workspace --all-targets --release -- -D warnings
           cargo clippy -p mi-cabi --all-targets --release --features override -- -D warnings
-          cargo clippy -p mi-alloc --all-targets --release --features "std,debug-full,hw-sec" -- -D warnings
-          cargo clippy -p mi-alloc --all-targets --release --features "std,valgrind" -- -D warnings
+          cargo clippy -p vzalloc --all-targets --release --features "std,debug-full,hw-sec" -- -D warnings
+          cargo clippy -p vzalloc --all-targets --release --features "std,valgrind" -- -D warnings
 
       - name: Test
         run: |
           cargo test --workspace --release
           cargo test --workspace --release --features std
-          cargo test -p mi-core --release --features large-pages
-          cargo test -p mi-alloc --release --features "std,debug-full,hw-sec"
+          cargo test -p vzalloc-core --release --features large-pages
+          cargo test -p vzalloc --release --features "std,debug-full,hw-sec"
 
       - name: Release build (x86-64-v2)
         env:
@@ -155,7 +155,7 @@ jobs:
       - name: Rust tests
         run: |
           cargo test --workspace --release
-          cargo test -p mi-alloc --release --features std --test global_allocator
+          cargo test -p vzalloc --release --features std --test global_allocator
 
       - name: Build & run strict C/C++ ABI tests on macOS
         run: |

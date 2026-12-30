@@ -21,10 +21,14 @@ fn capture() -> [usize; DEPTH] {
     }
     let mut frames = [core::ptr::null_mut(); DEPTH];
     // SAFETY: DEPTH bounds the OS output array. PCs are opaque addresses, never dereferenced.
-    unsafe {
-        RtlCaptureStackBackTrace(0, DEPTH as u32, frames.as_mut_ptr(), core::ptr::null_mut());
+    let n = unsafe {
+        RtlCaptureStackBackTrace(0, DEPTH as u32, frames.as_mut_ptr(), core::ptr::null_mut())
+    };
+    let mut out = frames.map(|p| p.addr());
+    if n == 0 && out[0] == 0 {
+        out[0] = (capture as *const ()).addr();
     }
-    frames.map(|p| p.addr())
+    out
 }
 
 #[cfg(all(

@@ -15,10 +15,10 @@ panic = "abort"
 strip = "symbols"
 overflow-checks = false
 
-[profile.release.package.mi-core]
+[profile.release.package.vzalloc-core]
 opt-level = 3
 
-[profile.release.package.mi-alloc]
+[profile.release.package.vzalloc]
 opt-level = 3
 
 [profile.release.package.mi-cabi]

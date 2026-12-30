@@ -6,8 +6,8 @@ use std::alloc::System;
 use std::sync::mpsc;
 use std::time::Instant;
 
-use mi_alloc::VzAlloc;
-use mi_alloc::tls::{global_subproc_stats, tls_collect};
+use vzalloc::VzAlloc;
+use vzalloc::tls::{global_subproc_stats, tls_collect};
 
 #[cfg(windows)]
 fn current_rss_bytes() -> usize {

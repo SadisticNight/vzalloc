@@ -1,7 +1,16 @@
 [package]
-name = "mi-core"
+name = "vzalloc-core"
 version = "0.1.0"
 edition = "2021"
+description = "Formally verified (Verus + Z3) no_std, forbid(unsafe_code) core math and state machines for vzalloc"
+license = "MIT"
+repository = "https://github.com/SadisticNight/vzalloc"
+readme = "../../README.md"
+keywords = ["allocator", "mimalloc", "no-std", "verus", "formal-verification"]
+categories = ["memory-management", "no-std"]
+
+[lib]
+name = "mi_core"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)'] }

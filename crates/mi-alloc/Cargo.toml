@@ -1,7 +1,17 @@
 [package]
-name = "mi-alloc"
+name = "vzalloc"
 version = "0.1.0"
 edition = "2021"
+description = "High-performance pure-Rust memory allocator inspired by mimalloc (v3.7.3), formally verified with Verus + Z3 and audited with Miri"
+license = "MIT"
+repository = "https://github.com/SadisticNight/vzalloc"
+documentation = "https://docs.rs/vzalloc"
+readme = "../../README.md"
+keywords = ["allocator", "mimalloc", "malloc", "lock-free", "memory"]
+categories = ["memory-management", "concurrency", "no-std"]
+
+[package.metadata.docs.rs]
+features = ["std"]
 
 [features]
 default = []
@@ -13,11 +23,11 @@ valgrind = []
 hw-sec = []
 
 [dependencies]
-mi-core = { path = "../mi-core" }
-mi-sys = { path = "../mi-sys" }
+mi-core = { package = "vzalloc-core", version = "0.1.0", path = "../mi-core" }
+mi-sys = { package = "vzalloc-sys", version = "0.1.0", path = "../mi-sys" }
 
 [dev-dependencies]
-mi-sys = { path = "../mi-sys", features = ["mock"] }
+mi-sys = { package = "vzalloc-sys", version = "0.1.0", path = "../mi-sys", features = ["mock"] }
 
 [[test]]
 name = "global_allocator"

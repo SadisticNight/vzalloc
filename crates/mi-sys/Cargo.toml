@@ -1,11 +1,20 @@
 [package]
-name = "mi-sys"
+name = "vzalloc-sys"
 version = "0.1.0"
 edition = "2021"
+description = "Minimal OS virtual memory syscall frontier (VirtualAlloc/mmap/madvise/NUMA/THP) for vzalloc"
+license = "MIT"
+repository = "https://github.com/SadisticNight/vzalloc"
+readme = "../../README.md"
+keywords = ["allocator", "mimalloc", "virtual-memory", "mmap", "no-std"]
+categories = ["memory-management", "os", "no-std"]
+
+[lib]
+name = "mi_sys"
 
 [features]
 default = []
 mock = []
 
 [dependencies]
-mi-core = { path = "../mi-core" }
+mi-core = { package = "vzalloc-core", version = "0.1.0", path = "../mi-core" }

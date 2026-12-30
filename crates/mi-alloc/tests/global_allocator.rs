@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 #[global_allocator]
-static GLOBAL: mi_alloc::VzAlloc = mi_alloc::VzAlloc;
+static GLOBAL: vzalloc::VzAlloc = vzalloc::VzAlloc;
 
 #[test]
 fn native_ring_transfer_with_tls_teardown_and_purge() {
@@ -39,7 +39,7 @@ fn native_ring_transfer_with_tls_teardown_and_purge() {
                         count += 1;
                     }
                     if (round + id) % 4 == 0 {
-                        mi_alloc::tls::tls_collect(true);
+                        vzalloc::tls::tls_collect(true);
                     }
                 }
                 count
@@ -100,13 +100,13 @@ fn multithreaded_std_alloc_and_cross_thread_drop() {
     assert_eq!(received.len(), 1024);
     drop(received);
 
-    let stats = mi_alloc::tls::global_subproc_stats();
+    let stats = vzalloc::tls::global_subproc_stats();
     assert!(stats.active_pages > 0);
 }
 
 #[test]
 fn native_options_before_first_allocation() {
-    use mi_alloc::{option_get, tls, MiOption};
+    use vzalloc::{option_get, tls, MiOption};
     if std::env::var_os("VZALLOC_OPTIONS_CHILD").is_some() {
         assert_eq!(option_get(MiOption::GuardedSampleSeed), 123);
         assert_eq!(option_get(MiOption::PurgeDecommits), 0);

@@ -2,6 +2,7 @@
 name = "mi-cabi"
 version = "0.1.0"
 edition = "2021"
+publish = false
 
 [lib]
 name = "vzalloc"
@@ -16,5 +17,5 @@ valgrind = ["mi-alloc/valgrind"]
 hw-sec = ["mi-alloc/hw-sec"]
 
 [dependencies]
-mi-alloc = { path = "../mi-alloc", default-features = false, features = ["std"] }
-mi-core = { path = "../mi-core", default-features = false }
+mi-alloc = { package = "vzalloc", path = "../mi-alloc", default-features = false, features = ["std"] }
+mi-core = { package = "vzalloc-core", path = "../mi-core", default-features = false }

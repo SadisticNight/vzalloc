@@ -27,10 +27,10 @@ Every `unsafe` block outside `mi-core` carries an explicit `// SAFETY:` comment 
 
 ### Rust (`#[global_allocator]`)
 
-Add `mi-alloc` with the `std` feature in `Cargo.toml` and register `VzAlloc` as the global allocator (this routes all `Box`, `Vec`, `String`, and standard heap allocations through `vzalloc`):
+Add `vzalloc` to `Cargo.toml` (`vzalloc = { version = "0.1", features = ["std"] }`) and register `VzAlloc` as the global allocator (this routes all `Box`, `Vec`, `String`, and standard heap allocations through `vzalloc`):
 
 ```rust
-use mi_alloc::VzAlloc;
+use vzalloc::VzAlloc;
 
 #[global_allocator]
 static GLOBAL: VzAlloc = VzAlloc;
@@ -63,8 +63,8 @@ sh ./scripts/verify-verus.sh       # Linux / macOS
 .\scripts\verify-verus.ps1         # Windows
 
 # Undefined Behavior & Strict Provenance checks (Miri)
-cargo +nightly miri test -p mi-alloc --lib
-cargo +nightly miri test -p mi-alloc --features std --lib explicit::tests
+cargo +nightly miri test -p vzalloc --lib
+cargo +nightly miri test -p vzalloc --features std --lib explicit::tests
 
 # Strict Clippy & full Rust test suite
 cargo clippy --workspace --all-targets --release -- -D warnings
@@ -95,4 +95,4 @@ Measured on Windows `x86-64-v2` (`opt-level = 3`, `lto = "fat"`, `codegen-units 
 
 ## License
 
-Licensed under the MIT License.
+Licensed under the [MIT License](LICENSE).

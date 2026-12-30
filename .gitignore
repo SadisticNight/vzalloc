@@ -1,0 +1,12 @@
+/target
+**/*.rs.bk
+
+# Private agent instructions
+AGENTS.md
+agents.md
+CODEX.md
+codex.md
+GEMINI.md
+gemini.md
+CLAUDE.md
+claude.md

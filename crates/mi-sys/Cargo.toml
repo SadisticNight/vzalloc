@@ -1,0 +1,11 @@
+[package]
+name = "mi-sys"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = []
+mock = []
+
+[dependencies]
+mi-core = { path = "../mi-core" }

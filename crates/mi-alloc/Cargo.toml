@@ -1,0 +1,28 @@
+[package]
+name = "mi-alloc"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = []
+std = []
+tight-small-bins = ["mi-core/tight-small-bins"]
+debug-full = []
+asan = []
+valgrind = []
+hw-sec = []
+
+[dependencies]
+mi-core = { path = "../mi-core" }
+mi-sys = { path = "../mi-sys" }
+
+[dev-dependencies]
+mi-sys = { path = "../mi-sys", features = ["mock"] }
+
+[[test]]
+name = "global_allocator"
+required-features = ["std"]
+
+[[example]]
+name = "bench_alloc"
+required-features = ["std"]

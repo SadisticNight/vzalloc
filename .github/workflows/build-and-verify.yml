@@ -1,0 +1,230 @@
+name: Build and Verify
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verus:
+    name: Verus + Z3 Formal Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download latest Verus release
+        run: |
+          set -euo pipefail
+          TAG=$(curl -fsSL https://api.github.com/repos/verus-lang/verus/releases/latest | jq -r '.tag_name')
+          ASSET_URL=$(curl -fsSL https://api.github.com/repos/verus-lang/verus/releases/latest | jq -r '.assets[] | select(.name | test("x86-linux\\.zip$")) | .browser_download_url' | head -n1)
+          curl -fsSL "$ASSET_URL" -o /tmp/verus.zip
+          unzip -q /tmp/verus.zip -d /tmp/verus-dist
+          VERUS_DIR=$(find /tmp/verus-dist -maxdepth 2 -type f -name verus -exec dirname {} \; | head -n1)
+          echo "$VERUS_DIR" >> "$GITHUB_PATH"
+          if [ -f "$VERUS_DIR/version.json" ] && jq -e '.verus.toolchain' "$VERUS_DIR/version.json" >/dev/null; then
+            TOOLCHAIN=$(jq -r '.verus.toolchain | split(" ")[0]' "$VERUS_DIR/version.json")
+          elif [ -f "$VERUS_DIR/rust-toolchain" ]; then
+            TOOLCHAIN=$(cat "$VERUS_DIR/rust-toolchain")
+          elif [ -f "$VERUS_DIR/rust-toolchain.toml" ]; then
+            TOOLCHAIN=$(grep -E 'channel\s*=' "$VERUS_DIR/rust-toolchain.toml" | sed -E 's/.*=\s*"([^"]+)".*/\1/')
+          else
+            TOOLCHAIN=$("$VERUS_DIR/verus" --version 2>&1 | awk '/Toolchain:/ {print $2; exit}')
+          fi
+          : "${TOOLCHAIN:?Missing Verus Rust toolchain}"
+          rustup toolchain install "$TOOLCHAIN" --profile minimal
+          rustup default "$TOOLCHAIN"
+
+      - name: Run Verus verification
+        run: sh ./scripts/verify-verus.sh
+
+  miri:
+    name: Miri UB Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install nightly with Miri
+        run: |
+          rustup toolchain install nightly --component miri --profile minimal
+
+      - name: Run Miri tests
+        run: |
+          cargo +nightly miri test -p mi-alloc --lib
+          cargo +nightly miri test -p mi-alloc --features std --lib explicit::tests
+
+  build-and-verify:
+    name: Static Audits, Clippy, Tests & Release Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable toolchain
+        run: |
+          rustup toolchain install stable --component clippy --profile minimal
+          rustup default stable
+          actual=$(rustc --version | cut -d' ' -f2)
+          if ! printf '%s\n' 1.100.1 "$actual" | sort -V -C; then
+            echo "::error::Rust 1.100.1 or newer required, found $actual"
+            exit 1
+          fi
+
+      - name: Audit unsafe in mi-core
+        run: |
+          if grep -rn "unsafe" crates/mi-core/ | grep -v '#!\[forbid(unsafe_code)\]'; then
+            echo "ERROR: Se encontro unsafe en crates/mi-core/" >&2
+            exit 1
+          fi
+
+      - name: Audit dead_code allows
+        run: |
+          if grep -rnE '#!?\[allow\([^]]*dead_code' crates/; then
+            echo "ERROR: Se encontro #[allow(dead_code)] sin justificacion permitida" >&2
+            exit 1
+          fi
+
+      - name: Clippy
+        run: |
+          cargo clippy --workspace --all-targets --release -- -D warnings
+          cargo clippy -p mi-cabi --all-targets --release --features override -- -D warnings
+          cargo clippy -p mi-alloc --all-targets --release --features "std,debug-full,hw-sec" -- -D warnings
+          cargo clippy -p mi-alloc --all-targets --release --features "std,valgrind" -- -D warnings
+
+      - name: Test
+        run: |
+          cargo test --workspace --release
+          cargo test --workspace --release --features std
+          cargo test -p mi-core --release --features large-pages
+          cargo test -p mi-alloc --release --features "std,debug-full,hw-sec"
+
+      - name: Release build (x86-64-v2)
+        env:
+          RUSTFLAGS: "-C target-cpu=x86-64-v2"
+        run: cargo build --workspace --release
+
+      - name: C ABI smoke test
+        run: |
+          cc -std=c11 -Wall -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/smoke.c -Ltarget/release -lvzalloc -o target/release/smoke
+          LD_LIBRARY_PATH=target/release target/release/smoke
+          cc -std=c11 -Wall -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/headers_override.c -Ltarget/release -lvzalloc -o target/release/headers_override
+          LD_LIBRARY_PATH=target/release target/release/headers_override
+          c++ -std=c++17 -Wall -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/headers_new_delete.cpp -Ltarget/release -lvzalloc -o target/release/headers_new_delete
+          LD_LIBRARY_PATH=target/release target/release/headers_new_delete
+          cc -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wstrict-prototypes -Wshadow -Werror -fsanitize=undefined -fno-sanitize-recover=all -Icrates/mi-cabi/include crates/mi-cabi/tests/abi_strict.c -Ltarget/release -lvzalloc -o target/release/abi_strict_c
+          LD_LIBRARY_PATH=target/release target/release/abi_strict_c
+          c++ -std=c++17 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Werror -fsanitize=undefined -fno-sanitize-recover=all -Icrates/mi-cabi/include crates/mi-cabi/tests/abi_strict.cpp -Ltarget/release -lvzalloc -o target/release/abi_strict_cpp
+          LD_LIBRARY_PATH=target/release target/release/abi_strict_cpp
+          clang --analyze -Xanalyzer -analyzer-output=text -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wstrict-prototypes -Wshadow -Wcast-qual -Wwrite-strings -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/abi_strict.c -o /dev/null
+          clang --analyze -Xanalyzer -analyzer-output=text -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wstrict-prototypes -Wshadow -Wcast-qual -Wwrite-strings -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/stress_cabi.c -o /dev/null
+          cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wstrict-prototypes -Wshadow -Wcast-qual -Wwrite-strings -Werror -fsanitize=undefined -fno-sanitize-recover=all -pthread -Icrates/mi-cabi/include crates/mi-cabi/tests/stress_cabi.c -Ltarget/release -lvzalloc -o target/release/stress_cabi
+          LD_LIBRARY_PATH=target/release target/release/stress_cabi
+          cc -std=c11 -Wall -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/heaps.c -Ltarget/release -lvzalloc -o target/release/heaps
+          cc -std=c11 -Wall -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/unified_heaps.c -Ltarget/release -lvzalloc -o target/release/unified_heaps
+          cc -std=c11 -Wall -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/parity.c -Ltarget/release -lvzalloc -o target/release/parity
+          cc -std=c11 -Wall -Werror -fno-builtin -Icrates/mi-cabi/include -c crates/mi-cabi/overrides/malloc.c -o target/malloc.o
+          c++ -std=c++17 -Wall -Werror -pthread -fno-builtin -Icrates/mi-cabi/include crates/mi-cabi/tests/override.cpp crates/mi-cabi/overrides/new.cpp target/malloc.o -Ltarget/release -lvzalloc -o target/release/override
+          LD_LIBRARY_PATH=target/release target/release/heaps
+          LD_LIBRARY_PATH=target/release target/release/unified_heaps
+          LD_LIBRARY_PATH=target/release target/release/parity
+          LD_LIBRARY_PATH=target/release target/release/override
+          cargo build -p mi-cabi --release --features tight-small-bins
+          LD_LIBRARY_PATH=target/release target/release/heaps
+          LD_LIBRARY_PATH=target/release target/release/smoke
+          LD_LIBRARY_PATH=target/release target/release/parity
+          cargo build -p mi-cabi --release --features override
+          c++ -std=c++17 -O2 -Wall -Werror -pthread -fno-builtin crates/mi-cabi/tests/preload.cpp -ldl -o target/release/preload_test
+          LD_PRELOAD="$PWD/target/release/libvzalloc.so" target/release/preload_test
+          LD_PRELOAD="$PWD/target/release/libvzalloc.so" python3 -c "import json; d=[list(range(64)) for _ in range(200)]; assert len(json.loads(json.dumps(d))) == 200"
+
+  macos:
+    name: macOS Clippy, Tests & Strict C/C++ ABI
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable toolchain
+        run: |
+          rustup toolchain install stable --component clippy --profile minimal
+          rustup default stable
+
+      - name: Clippy (workspace + override)
+        run: |
+          cargo clippy --workspace --all-targets --release -- -D warnings
+          cargo clippy -p mi-cabi --all-targets --release --features override -- -D warnings
+
+      - name: Rust tests
+        run: |
+          cargo test --workspace --release
+          cargo test -p mi-alloc --release --features std --test global_allocator
+
+      - name: Build & run strict C/C++ ABI tests on macOS
+        run: |
+          cargo build -p mi-cabi --release
+          clang -std=c11 -Wall -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/smoke.c -Ltarget/release -lvzalloc -o target/release/smoke
+          clang -std=c11 -Wall -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/heaps.c -Ltarget/release -lvzalloc -o target/release/heaps
+          clang -std=c11 -Wall -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/unified_heaps.c -Ltarget/release -lvzalloc -o target/release/unified_heaps
+          clang -std=c11 -Wall -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/parity.c -Ltarget/release -lvzalloc -o target/release/parity
+          clang --analyze -Xanalyzer -analyzer-output=text -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wstrict-prototypes -Wshadow -Wcast-qual -Wwrite-strings -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/abi_strict.c -o /dev/null
+          clang --analyze -Xanalyzer -analyzer-output=text -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wstrict-prototypes -Wshadow -Wcast-qual -Wwrite-strings -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/stress_cabi.c -o /dev/null
+          clang -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wstrict-prototypes -Wshadow -Werror -fsanitize=undefined -fno-sanitize-recover=all -Icrates/mi-cabi/include crates/mi-cabi/tests/abi_strict.c -Ltarget/release -lvzalloc -o target/release/abi_strict_c
+          clang++ -std=c++17 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Werror -fsanitize=undefined -fno-sanitize-recover=all -Icrates/mi-cabi/include crates/mi-cabi/tests/abi_strict.cpp -Ltarget/release -lvzalloc -o target/release/abi_strict_cpp
+          clang -std=c11 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wstrict-prototypes -Wshadow -Wcast-qual -Wwrite-strings -Werror -fsanitize=undefined -fno-sanitize-recover=all -pthread -Icrates/mi-cabi/include crates/mi-cabi/tests/stress_cabi.c -Ltarget/release -lvzalloc -o target/release/stress_cabi
+          DYLD_LIBRARY_PATH=target/release target/release/smoke
+          DYLD_LIBRARY_PATH=target/release target/release/heaps
+          DYLD_LIBRARY_PATH=target/release target/release/unified_heaps
+          DYLD_LIBRARY_PATH=target/release target/release/parity
+          DYLD_LIBRARY_PATH=target/release target/release/abi_strict_c
+          DYLD_LIBRARY_PATH=target/release target/release/abi_strict_cpp
+          DYLD_LIBRARY_PATH=target/release target/release/stress_cabi
+          cargo build -p mi-cabi --release --features override
+
+  android:
+    name: Android (aarch64-linux-android) Build & C ABI Cross-Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable toolchain + Android target
+        run: |
+          rustup toolchain install stable --component clippy --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android
+
+      - name: Build & Clippy for Android ARM64
+        run: |
+          set -euo pipefail
+          NDK_ROOT="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK_ROOT" ]; then
+            NDK_ROOT=$(find /usr/local/lib/android/sdk/ndk -maxdepth 1 -mindepth 1 | sort -V | tail -n1)
+          fi
+          NDK_BIN="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android28-clang"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android28-clang"
+          cargo clippy --workspace --release --target aarch64-linux-android -- -D warnings
+          cargo clippy -p mi-cabi --release --target aarch64-linux-android --features override -- -D warnings
+          cargo build --workspace --release --target aarch64-linux-android
+          cargo build -p mi-cabi --release --target aarch64-linux-android --features override
+          "$NDK_BIN/aarch64-linux-android28-clang" -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wstrict-prototypes -Wshadow -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/abi_strict.c -Ltarget/aarch64-linux-android/release -lvzalloc -o target/abi_strict_android
+          "$NDK_BIN/aarch64-linux-android28-clang" -std=c11 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wstrict-prototypes -Wshadow -Wcast-qual -Wwrite-strings -Werror -pthread -Icrates/mi-cabi/include crates/mi-cabi/tests/stress_cabi.c -Ltarget/aarch64-linux-android/release -lvzalloc -o target/stress_cabi_android
+          "$NDK_BIN/aarch64-linux-android28-clang" -std=c11 -Wall -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/unified_heaps.c -Ltarget/aarch64-linux-android/release -lvzalloc -o target/unified_heaps_android
+
+  ios:
+    name: iOS (device + simulator) Build & C ABI Cross-Check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable toolchain + iOS targets
+        run: |
+          rustup toolchain install stable --component clippy --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+
+      - name: Build & Clippy for iOS device and simulator
+        run: |
+          cargo clippy --workspace --release --target aarch64-apple-ios -- -D warnings
+          cargo clippy --workspace --release --target aarch64-apple-ios-sim -- -D warnings
+          cargo build --workspace --release --target aarch64-apple-ios
+          cargo build --workspace --release --target aarch64-apple-ios-sim
+          xcrun --sdk iphonesimulator clang -arch arm64 -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wstrict-prototypes -Wshadow -Werror -Icrates/mi-cabi/include crates/mi-cabi/tests/abi_strict.c target/aarch64-apple-ios-sim/release/libvzalloc.a -o target/abi_strict_ios_sim
+          xcrun --sdk iphonesimulator clang -arch arm64 -std=c11 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wstrict-prototypes -Wshadow -Wcast-qual -Wwrite-strings -Werror -pthread -Icrates/mi-cabi/include crates/mi-cabi/tests/stress_cabi.c target/aarch64-apple-ios-sim/release/libvzalloc.a -o target/stress_cabi_ios_sim

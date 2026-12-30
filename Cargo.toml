@@ -1,0 +1,25 @@
+[workspace]
+members = [
+    "crates/mi-core",
+    "crates/mi-sys",
+    "crates/mi-alloc",
+    "crates/mi-cabi",
+]
+resolver = "2"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = "z"
+panic = "abort"
+strip = "symbols"
+overflow-checks = false
+
+[profile.release.package.mi-core]
+opt-level = 3
+
+[profile.release.package.mi-alloc]
+opt-level = 3
+
+[profile.release.package.mi-cabi]
+opt-level = 3

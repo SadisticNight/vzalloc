@@ -1,0 +1,20 @@
+[package]
+name = "mi-cabi"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "vzalloc"
+crate-type = ["cdylib", "staticlib"]
+
+[features]
+tight-small-bins = ["mi-alloc/tight-small-bins"]
+override = []
+debug-full = ["mi-alloc/debug-full"]
+asan = ["mi-alloc/asan"]
+valgrind = ["mi-alloc/valgrind"]
+hw-sec = ["mi-alloc/hw-sec"]
+
+[dependencies]
+mi-alloc = { path = "../mi-alloc", default-features = false, features = ["std"] }
+mi-core = { path = "../mi-core", default-features = false }
